@@ -81,8 +81,6 @@ end
 function bhv_custom_kingbobomb(o)
     local m = nearest_mario_state_to_object(o)
 
-    o.oHomeX, o.oHomeY, o.oHomeZ = o.oPosX, o.oPosY, o.oPosZ
-
     local healthScales = {1.6, 1.1, 0.7, 0.5, 0.25}
     local fVelocities = {3, 6.0, 12.0, 24.0, 26}
     local yawVelocities = {160, 320, 640, 1280, 1400}
@@ -108,14 +106,20 @@ function bhv_custom_kingbobomb(o)
         o.oHealth = 0
         obj_mark_for_deletion(o)
         stop_background_music(SEQ_EVENT_BOSS)
-        spawn_default_star(m.pos.x, m.pos.y + 200, m.pos.z)
+        spawn_default_star(m.pos.x, m.pos.y + 250, m.pos.z)
     end
 
-    if o.oHealth == 2 and o.oMoveFlags == 128 then
-        o.oForwardVel = o.oForwardVel + 5
-        o.oFaceAnglePitch = o.oFaceAnglePitch + 4000
-    else
-        o.oFaceAnglePitch = 0
+    if o.oHealth == 2 then
+        if o.oMoveFlags == 128 and o.oAction ~= 5 then
+            o.oForwardVel = o.oForwardVel + 5
+            o.oFaceAnglePitch = o.oFaceAnglePitch + 4000
+        else
+            o.oFaceAnglePitch = 0
+        end 
+
+        if o.oAction == 4 then
+            o.oHomeX, o.oHomeY, o.oHomeZ = o.oPosX, o.oPosY, o.oPosZ
+        end
     end
 
     if o.oAction == 3 then --I'M A CHUCKSTER
@@ -408,7 +412,7 @@ local function bhv_custom_explosion(o) -- replaces generic explosions with NUKES
         spawn_sync_if_main(id_bhvBowserBombExplosion, E_MODEL_BOWSER_FLAMES, o.oPosX, o.oPosY, o.oPosZ, nil, 0)
         if dist_between_objects(o, m.marioObj) <= 850 and m.flags & MARIO_METAL_CAP == 0 and m.action ~= ACT_IN_CANNON then
             m.squishTimer = 50
-        elseif dist_between_objects(o, m.marioObj) <= 850 and MARIO_METAL_CAP ~= 0 then -- i think i did this for testing, may keep it for romhack compatibility
+        elseif dist_between_objects(o, m.marioObj) <= 850 and m.flags & MARIO_METAL_CAP ~= 0 then -- i think i did this for testing, may keep it for romhack compatibility
             m.capTimer = 1
             m.flags = MARIO_NORMAL_CAP | MARIO_CAP_ON_HEAD
             set_mario_action(m, ACT_HARD_BACKWARD_GROUND_KB, 0)
@@ -548,8 +552,6 @@ function bhv_custom_goomba_loop(o) -- make goombas faster, more unpredictable. W
             end)
         end
     end
-
-    metalhit_attack(o)
 end
 
 function bhv_custom_thwomp(o)
@@ -629,25 +631,27 @@ function cur_obj_rotate_pitch_toward(o, target, increment) --cur_obj_rotate_yaw_
 end
 
 function bhv_custom_bullet_bill(o)
-    local pitchToMario = obj_pitch_to_object(o, gMarioStates[0].marioObj) -- A vanilla function for this but not one for gCurrentObject??
+    local m = nearest_mario_state_to_object(o)
     local touchFloor = o.oPosY < (find_floor_height(o.oPosX, o.oPosY, o.oPosZ) + 50) -- Thx I'mYourCat
     local touchCeiling = o.oPosY > (find_ceil_height(o.oPosX, o.oPosY, o.oPosZ) - 50) -- Also thx PeachyPeach for this function
+
     o.oFlags = OBJ_FLAG_UPDATE_GFX_POS_AND_ANGLE | OBJ_FLAG_COMPUTE_ANGLE_TO_MARIO | OBJ_FLAG_SET_FACE_ANGLE_TO_MOVE_ANGLE
+
     if touchFloor or touchCeiling and o.oTimer > 50 then
         o.oAction = 0
         spawn_mist_particles()
-    elseif o.oTimer > 50 and dist_between_objects(gMarioStates[0].marioObj, o) < 1000 and o.oAction == 2 then
-        --o.oForwardVel = 0
-        obj_compute_vel_from_move_pitch(50.0)
-        cur_obj_rotate_yaw_toward(o.oAngleToMario, 0xF00)
-        cur_obj_rotate_pitch_toward(o, pitchToMario/2, 0xF00)
+    elseif o.oTimer > 50 and dist_between_objects(m.marioObj, o) < 1000 and o.oAction == 2 then
+        obj_compute_vel_from_move_pitch(30.0)
+        cur_obj_rotate_yaw_toward(o.oAngleToMario, 0x20F0)
+        obj_turn_pitch_toward_mario(m, m.marioObj.hitboxHeight / 2, 0xF00)
     end
+
     if o.oAction == 0 then
         o.oMoveAnglePitch = 0
         obj_compute_vel_from_move_pitch(0)
     end
+
     obj_move_xyz_using_fvel_and_yaw(o)
-    --djui_chat_message_create(tostring(o.oTimer))
 end
 
 function bhv_custom_tower_platforms(o)
@@ -718,10 +722,38 @@ function bhv_custom_whomp(o) --Whomps jump FAR now!
     --o.oForwardVel = 40
 end
 
-function bhv_custom_seesaw(obj) --SeeSaw Objects spin like windmills
-    local np = gNetworkPlayers[0]
-    if ( np.currLevelNum == LEVEL_BITDW or np.currLevelNum == LEVEL_BITS) then
-        obj.oSeesawPlatformPitchVel = -400
+function bhv_custom_seesaw(o) -- copied from the source code (mostly) but doesnt replace the bhv, not sure if thisll break anything
+    local x = 0
+    local y = 0
+    local z = 0
+    local playersTouched = 0
+    for i = 0, MAX_PLAYERS - 1 do
+        if gMarioStates[i].marioObj.platform == o then
+            x = x + gMarioStates[i].marioObj.oPosX
+            y = y + gMarioStates[i].marioObj.oPosY
+            z = z + gMarioStates[i].marioObj.oPosZ
+            playersTouched = playersTouched + 1
+        end
+    end
+
+    if playersTouched > 0 then
+        local pointX = x/playersTouched
+        local pointY = y/playersTouched
+        local pointZ = z/playersTouched
+
+        local distanceToPlayer = dist_between_object_and_point(o, pointX, pointY, pointZ)
+        local angleToPlayer = obj_angle_to_point(o, pointX, pointZ)
+
+        local rotation = distanceToPlayer * coss(angleToPlayer - o.oMoveAngleYaw)
+
+        if o.oSeesawPlatformPitchVel * rotation < 0 then
+            rotation =  rotation * 0.6
+        else
+            rotation = rotation * 0.4
+        end
+        o.oSeesawPlatformPitchVel = o.oSeesawPlatformPitchVel + rotation
+    else
+        oscillate_toward(o.oFaceAnglePitch, o.oSeesawPlatformPitchVel, 0, 120, 60, 90);
     end
 end
 
@@ -3341,6 +3373,7 @@ end
 function spawn_more_mr_i_particles(index, o)
     local particle = spawn_sync_object(id_bhvMrIParticle, E_MODEL_PURPLE_MARBLE, o.oPosX, o.oPosY, o.oPosZ, function() end)
     if particle then
+        network_send_object(o, true)
         particle.oMoveAngleYaw = o.oMoveAngleYaw
         particle.oMoveAnglePitch = o.oMoveAnglePitch
         HackerSM64_mr_i_pitch_shooting(particle, o)
@@ -3371,10 +3404,7 @@ function mr_i(o)
         obj_turn_toward_object(o, mObj, 0x0F, 0x400)
     elseif o.oAction == 2 then
         if o.oMrIUnkFC >= 5000 then
-            --if o.oMrIUnk104 == o.oMrIUnk108 then
-            --o.oMrIUnk110 = 1
-            --end
-            if o.oUnk1A8 == --[[o.oMrIUnk108 +]] 20 then
+            if o.oUnk1A8 == 20 then
                 --spawn_mr_i_particle()
                 particle = spawn_sync_object(id_bhvMrIParticle, E_MODEL_PURPLE_MARBLE, o.oPosX, o.oPosY, o.oPosZ, function() end)
                 particle.oMoveAngleYaw = o.oMoveAngleYaw
@@ -3408,7 +3438,7 @@ local function sfx_management(sfx)
 
     -- plays unique sound when guessing book switch incorrectly but hitting one of the valid book switches
     local book = obj_get_nearest_object_with_behavior_id(m.marioObj, id_bhvBookSwitch)
-    if sfx == SOUND_MENU_CAMERA_BUZZ and book.oBehParams2ndByte ~= book.parentObj.oHauntedChairUnkF4 and book.oBehParams2ndByte < 3 then
+    if sfx == SOUND_MENU_CAMERA_BUZZ and book and book.oBehParams2ndByte ~= book.parentObj.oHauntedChairUnkF4 and book.oBehParams2ndByte < 3 then
         cur_obj_play_sound_2(SOUND_GENERAL_VANISH_SFX)
     end
 end
@@ -3452,11 +3482,20 @@ end
 function koopatheQUICC(o)
     local m = nearest_mario_state_to_object(o)
     local np = gNetworkPlayers[0]
-    if np.currLevelNum == LEVEL_BOB then
-        gBehaviorValues.KoopaCatchupAgility = 60
-    else
-        gBehaviorValues.KoopaCatchupAgility = 8
+    if not gGlobalSyncTable.romhackcompatibility then
+        if np.currLevelNum == LEVEL_BOB then
+            gBehaviorValues.KoopaCatchupAgility = 30
+        else
+            if dist_between_objects(o, o.parentObj) < 1500 then
+                 o.parentObj.oKoopaRaceEndpointKoopaFinished = true
+            end
+            if o.oAction == 4 then
+                obj_forward_vel_approach(3, 3)
+            end
+            gBehaviorValues.KoopaCatchupAgility = 14
+        end
     end
+
     if o.oForwardVel >= 50 and o.oKoopaMovementType >= KOOPA_BP_KOOPA_THE_QUICK_BASE and
     obj_get_nearest_object_with_behavior_id(o, id_bhvRacerHitbox) == nil then
         spawn_non_sync_object(id_bhvRacerHitbox, E_MODEL_NONE, o.oPosX, o.oPosY, o.oPosZ, function() end)
@@ -4021,7 +4060,7 @@ function castle_boo_init(o) -- Move the castle Boo further from the door to even
 end
 
 function castle_boo_loop(o) -- tried rewriting source code, turns out thats harder than i thought itd be, but this works so im happy with it
-    djui_chat_message_create(tostring(o.oAction))
+    --djui_chat_message_create(tostring(o.oAction))
 
     obj_scale(o, 3)
     cur_obj_move_using_fvel_and_gravity()
@@ -4093,12 +4132,11 @@ end
 
 function bhv_custom_swoop(o)
     local m = nearest_mario_state_to_object(o)
-    local pitchToMario = obj_pitch_to_object(o, m.marioObj) --ty flipflop bell
     if o.oBehParams2ndByte == 50 and o.oAction == 1 then
         obj_scale(o, 0.5)
         obj_compute_vel_from_move_pitch(15)
         cur_obj_rotate_yaw_toward(o.oAngleToMario, 0xF00)
-        cur_obj_rotate_pitch_toward(o, pitchToMario/2, 0xF00)
+        obj_turn_pitch_toward_mario(m, m.marioObj.hitboxHeight / 2, 0xF00)
         if m.action ~= ACT_GONE then
             if dist_between_objects(o, m.marioObj) < 100 and m.action & ACT_FLAG_ATTACKING == 0 then
                 obj_mark_for_deletion(o)
@@ -4348,6 +4386,10 @@ function bhv_custom_water_bomb_loop(o)
             obj_mark_for_deletion(o)
             create_sound_spawner(SOUND_OBJ_DIVING_IN_WATER)
             custom_water_bomb_explosion_particles(o, 15)
+        end
+    else
+        if o.oWaterBombNumBounces < 3 then
+            o.oWaterBombNumBounces = 2
         end
     end
 end
@@ -5104,6 +5146,8 @@ function bhv_skybox_init(o)
     obj_scale(o, 10.0)
 end
 
+local l = gLakituState
+
 function bhv_skybox_loop(o)
     o.oPosX = l.pos.x
     o.oPosY = l.pos.y
@@ -5130,6 +5174,8 @@ end
 
 
 hook_event(HOOK_ON_PLAY_SOUND, sfx_management)
+
+hook_gore_behavior(id_bhvWaterBombSpawner, false, water_bomb_spawner_init, water_bomb_spawner_loop)
 
 hook_gore_behavior(id_bhvHmcElevatorPlatform, false, nil, mrboneswildride)
 hook_gore_behavior(id_bhvStaticObject, false, nil, static_obj_loop)

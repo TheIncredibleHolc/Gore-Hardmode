@@ -74,15 +74,15 @@ gBehaviorValues.BowlingBallThiSmallSpeed = 45
 gBehaviorValues.KoopaBobAgility = 20
 gBehaviorValues.KoopaThiAgility = 14
 
--- King bobomb health
+-- King bobomb health (technically 5, needs to be 1 for custom death)
 gBehaviorValues.KingBobombHealth = 6
 
 --Slide and Metal/Wing Cap timers
 gLevelValues.pssSlideStarTime = 420 -- 14 seconds
-gLevelValues.metalCapDuration = 1800 -- 60 seconds (only for JRH, it'll decrease in other levels)
+gLevelValues.metalCapDuration = 1350 -- 45 seconds (no more weird timer shenanigans)
 gLevelValues.metalCapDurationCotmc = 1800 -- 60 seconds
 gLevelValues.wingCapDuration = 1350 -- 45 seconds
-gLevelValues.wingCapDurationTotwc = 2250 -- 75 seconds (good luck running out of that)
+gLevelValues.wingCapDurationTotwc = 2250 -- 60 seconds (good luck running out of that)
 
 local savedCollisionBugStatus
 
@@ -204,8 +204,6 @@ function spawn_sync_if_main(behaviorId, modelId, x, y, z, objSetupFunction, i)
     print("index:", i)
     print("attempt by "..get_network_player_smallest_global().name)
     print(get_network_player_smallest_global().localIndex + i)
-    --djui_chat_message_create("index:".. i)
-    --djui_chat_message_create((get_network_player_smallest_global().localIndex + i) .. "")
     if get_network_player_smallest_global().localIndex + i == 0 then print("passed!") return spawn_sync_object(behaviorId, modelId, x, y, z, objSetupFunction) end
 end
 
@@ -1272,17 +1270,40 @@ function mario_update(m) -- ALL Mario_Update hooked commands.,
         end
     elseif np.currLevelNum == LEVEL_TTC and not gGlobalSyncTable.romhackcompatibility then
         if m.playerIndex == 0 then
-            local notMoving = (m.action == ACT_IDLE or m.action == ACT_WATER_IDLE or m.action == ACT_CRAWLING or m.action == ACT_HOLDING_POLE or m.action == ACT_TOP_OF_POLE) or (m.vel.x == 0 and m.vel.y == 0 and m.vel.z == 0 and m.forwardVel == 0)
-            if notMoving then
-                enable_time_stop()
-                sequence_player_set_tempo(SEQ_PLAYER_LEVEL, 0)
-                set_ttc_speed_setting(TTC_SPEED_STOPPED)
-            elseif sequence_player_get_tempo(SEQ_PLAYER_LEVEL) ~= originalTempo then
-                sequence_player_set_tempo(SEQ_PLAYER_LEVEL, originalTempo)
-                disable_time_stop()
-                set_ttc_speed_setting(TTC_SPEED_FAST)
+            if originalTTCSpeed == TTC_SPEED_FAST then
+                local notMoving = (m.action == ACT_IDLE or m.action == ACT_WATER_IDLE or m.action == ACT_CRAWLING or m.action == ACT_HOLDING_POLE or m.action == ACT_TOP_OF_POLE) or (m.vel.x == 0 and m.vel.y == 0 and m.vel.z == 0 and m.forwardVel == 0)
+                if notMoving then
+                    enable_time_stop()
+                    sequence_player_set_tempo(SEQ_PLAYER_LEVEL, 0)
+                    set_ttc_speed_setting(TTC_SPEED_STOPPED)
+                elseif sequence_player_get_tempo(SEQ_PLAYER_LEVEL) ~= originalTempo then
+                    sequence_player_set_tempo(SEQ_PLAYER_LEVEL, originalTempo)
+                    disable_time_stop()
+                    set_ttc_speed_setting(TTC_SPEED_FAST)
+                end
+                execute_mario_action(m.marioObj)
+            elseif originalTTCSpeed == TTC_SPEED_SLOW then
+                if get_global_timer() % 2 == 0 then
+                    sequence_player_set_tempo(SEQ_PLAYER_LEVEL, 0)
+                    enable_time_stop_including_mario()
+                    set_ttc_speed_setting(TTC_SPEED_STOPPED)
+                elseif sequence_player_get_tempo(SEQ_PLAYER_LEVEL) ~= originalTempo then
+                    sequence_player_set_tempo(SEQ_PLAYER_LEVEL, originalTempo)
+                    disable_time_stop_including_mario()
+                    set_ttc_speed_setting(TTC_SPEED_SLOW)
+                end
+            elseif originalTTCSpeed == TTC_SPEED_STOPPED then -- time stop doesnt target mario????
+                local spawning = (m.action == ACT_SPAWN_SPIN_AIRBORNE or m.action == ACT_SPAWN_SPIN_LANDING)
+                if spawning then
+                    sequence_player_set_tempo(SEQ_PLAYER_LEVEL, originalTempo)
+                    disable_time_stop_including_mario()
+                    set_ttc_speed_setting(TTC_SPEED_SLOW)
+                elseif sequence_player_get_tempo(SEQ_PLAYER_LEVEL) ~= originalTempo then
+                    sequence_player_set_tempo(SEQ_PLAYER_LEVEL, 0)
+                    enable_time_stop_including_mario()
+                    set_ttc_speed_setting(TTC_SPEED_STOPPED)
+                end
             end
-            execute_mario_action(m.marioObj)
         end
     end
  ----------------------------------------------------------------------------------------------------------------------------------
@@ -1312,11 +1333,6 @@ function mario_update(m) -- ALL Mario_Update hooked commands.,
             end
         end
     end
-
-    if np.currLevelNum == LEVEL_DDD and np.currAreaIndex == 2 then -- literally have to wait for Blocky's half broken pr to go through or else we get this 
-        --djui_chat_message_create(tostring(gNetworkPlayers[0].currAreaIndex))
-        set_water_level(0, -2810, false)
-    end
  ----------------------------------------------------------------------------------------------------------------------------------
     --Replaces the twirling action the player is in while in a tweester, instead flinging the player around.
     local spinX = 1
@@ -1336,10 +1352,21 @@ function mario_update(m) -- ALL Mario_Update hooked commands.,
     end
 
     if np.currLevelNum == LEVEL_CASTLE and np.currAreaIndex == 3 and not gGlobalSyncTable.romhackcompatibility then
-        if m.pos.x < 1100 and m.pos.y < -1263 then
+        if mario_is_within_box(-3300, 1100, -1400, -1263, -3600, 40) then
+            --djui_chat_message_create("why")
             if m.action == ACT_WALKING then
                 m.forwardVel = math.min(m.forwardVel, 15)
                 m.quicksandDepth = 51
+            end
+        end
+    end
+
+    local kingbobomb = find_object_with_behavior(get_behavior_from_id(id_bhvKingBobomb))
+    if kingbobomb and m.heldObj == kingbobomb and m.actionState == 1 and kingbobomb.oHealth == 2 then
+        if m.action == ACT_PICKING_UP then
+            m.actionTimer = m.actionTimer + 1
+            if m.actionTimer == 11 then
+                set_mario_action(m, ACT_HOLD_IDLE, 0)
             end
         end
     end
@@ -1351,23 +1378,21 @@ function hook_update()
     local np = gNetworkPlayers[0]
 
     if not gGlobalSyncTable.romhackcompatibility then
-
-        -- texture overrides
+        -- moves basement water out of view
         if np.currLevelNum == LEVEL_CASTLE and np.currAreaIndex == 3 then
             for i = 0, 3 do
                 set_environment_region(i, -11000)
             end
-        elseif np.currLevelNum == LEVEL_JRB or np.currLevelNum == LEVEL_HMC or np.currLevelNum == LEVEL_COTMC then
+        end
+        -- texture overrides
+        if np.currLevelNum == LEVEL_JRB or np.currLevelNum == LEVEL_HMC or np.currLevelNum == LEVEL_COTMC then
             texture_override_set("texture_waterbox_jrb_water", TEX_JRHLAVA)
             texture_override_set("texture_waterbox_water", TEX_JRHLAVA)
         else
             texture_override_reset("texture_waterbox_jrb_water")
             texture_override_reset("texture_waterbox_water")
         end
-
     end
-
-
 
     -- Prevents flying via triple jumps. (still possible with cannons and flying on spawn)
     if m.prevAction == ACT_FLYING_TRIPLE_JUMP and m.action == ACT_FLYING then
@@ -1395,31 +1420,7 @@ function hook_update()
                 disable_time_stop_including_mario()
             end
         end
-    end
- -------------------------------------------------------------------------------------------------------------------------------------------------------------    
-    -- Alters the Metal Cap timer outside of JRH to be "fair".
-    if not gGlobalSyncTable.romhackcompatibility and m.flags & MARIO_METAL_CAP ~= 0 then
-        if m.action & ACT_FLAG_METAL_WATER == 0 and m.action ~= ACT_STAR_DANCE_EXIT and m.action ~= ACT_STAR_DANCE_NO_EXIT and m.action ~= ACT_WATER_PLUNGE then
-            if m.area.camera then
-                if is_singleplayer_paused() or is_cutscene_playing(m) then return end
-            end
-
-            local cap_timer = m.capTimer - 1  --thank you sunk for being romhack mods pro
-            if cap_timer > 1 then
-                m.capTimer = cap_timer
-            end 
-            if mario_is_within_rectangle(1700, 6300, -6400, 800) ~= 0 and np.currLevelNum == LEVEL_HMC then
-                local cap_timer = m.capTimer - 10
-                if cap_timer > 1 then
-                    m.capTimer = cap_timer
-                end
-            end
-        end
-    end
-
-    if (m.flags & (MARIO_VANISH_CAP) ~= 0) then
-        -- lower mass
-    end
+    end   
  -------------------------------------------------------------------------------------------------------------------------------------------------------------
     -- (PSS/TTM Only) Faster sliding.
     if not gGlobalSyncTable.romhackcompatibility then
@@ -1864,7 +1865,7 @@ function hook_update()
 ----------------------------------------------------------------------------------------------------------------------------------  
     -- Adds a visual death counter beside all players on the player list.
     for i = 0, MAX_PLAYERS - 1 do
-        network_player_set_description(gNetworkPlayers[i], "Deaths:  " ..tostring(gPlayerSyncTable[i].personaldeathcount), 175, 0, 0, 255)
+        network_player_set_description(gNetworkPlayers[i], "D: " ..tostring(gPlayerSyncTable[i].personaldeathcount), 175, 0, 0, 255)
     end
 
     -- move wdw secrets star to bobomb buddy position
@@ -2499,66 +2500,52 @@ function hud_render_behind() -- Displays the total amount of mario deaths a serv
     if (not s.iwbtg and s.death) or not gGlobalSyncTable.iwbtgGameoverEveryone then
         djui_hud_set_font(FONT_RECOLOR_HUD)
         djui_hud_set_resolution(RESOLUTION_N64)
+        djui_hud_set_color(255, 255, 255, 255)
 
         if not obj_get_first_with_behavior_id(id_bhvActSelector) then
             if not gGlobalSyncTable.hellenabled then
                 if m.character.type == CT_MARIO then
-                    djui_hud_set_color(255, 255, 255, 255)
                     djui_hud_render_texture(TEX_MSKULL, 21, 14.5, 1.1, 1)
                 elseif m.character.type == CT_LUIGI then
-                    djui_hud_set_color(255, 255, 255, 255)
                     djui_hud_render_texture(TEX_LSKULL, 21, 14.5, 1.1, 1)
                 elseif m.character.type == CT_TOAD then
-                    djui_hud_set_color(255, 255, 255, 255)
                     djui_hud_render_texture(TEX_TSKULL, 21, 14.5, 1.1, 1)
                 elseif m.character.type == CT_WARIO then
-                    djui_hud_set_color(255, 255, 255, 255)
                     djui_hud_render_texture(TEX_WMSKULL, 21, 14.5, 1.1, 1)
                 elseif m.character.type == CT_WALUIGI then
-                        djui_hud_set_color(255, 255, 255, 255)
                     djui_hud_render_texture(TEX_WLSKULL, 21, 14.5, 1.1, 1)
                 end
             else
                 if m.character.type == CT_MARIO then
-                    djui_hud_set_color(255, 255, 255, 255)
                     djui_hud_render_texture(TEX_MSKULL, 21, 32, 1.1, 1)
                 elseif m.character.type == CT_LUIGI then
-                    djui_hud_set_color(255, 255, 255, 255)
                     djui_hud_render_texture(TEX_LSKULL, 21, 32, 1.1, 1)
                 elseif m.character.type == CT_TOAD then
-                    djui_hud_set_color(255, 255, 255, 255)
                     djui_hud_render_texture(TEX_TSKULL, 21, 32, 1.1, 1)
                 elseif m.character.type == CT_WARIO then
-                    djui_hud_set_color(255, 255, 255, 255)
                     djui_hud_render_texture(TEX_WMSKULL, 21, 32, 1.1, 1)
                 elseif m.character.type == CT_WALUIGI then
-                    djui_hud_set_color(255, 255, 255, 255)
                     djui_hud_render_texture(TEX_WLSKULL, 21, 32, 1.1, 1)
                 end
             end
 
-            if not gGlobalSyncTable.hellenabled then
-                djui_hud_set_color(75, 30, 30, 255)
-                djui_hud_print_text("x", 39, 15, 0.95)
-            else
-                djui_hud_set_color(75, 30, 30, 255)
-                djui_hud_print_text("x", 39, 33, 0.95)
-            end
-
+            local hudY = gGlobalSyncTable.hellenabled and 33 or 15
+            local scale = 0.95
+            djui_hud_set_color(75, 30, 30, 255)
+            djui_hud_print_text("x", 39, hudY, scale, scale)
 
             local x = 53
             djui_hud_set_color(205, 0, 0, 255)
-            if not gGlobalSyncTable.hellenabled then
-                djui_hud_print_text(tostring(gPlayerSyncTable[m.playerIndex].personaldeathcount), x, 15, 1)
-            else
-                djui_hud_print_text(tostring(gPlayerSyncTable[m.playerIndex].personaldeathcount), x, 33, 1)
-            end
+            djui_hud_print_text(tostring(gPlayerSyncTable[m.playerIndex].personaldeathcount), x, hudY, 1, 1)
 
             if gPlayerSyncTable[m.playerIndex].personaldeathcount >= 100 then
                 x = x + 5
             end
+            if gPlayerSyncTable[m.playerIndex].personaldeathcount >= 1000 then
+                x = x + 5
+            end
         end
-        
+
         local flags = hud_get_value(HUD_DISPLAY_FLAGS)
         if not gGlobalSyncTable.hellenabled then
             if flags & HUD_DISPLAY_FLAG_LIVES ~= 0 then
@@ -2610,7 +2597,7 @@ function mario_before_phys_step(m)
 
     local np = gNetworkPlayers[0]
     if np.currLevelNum == LEVEL_CASTLE and np.currAreaIndex == 3 and not gGlobalSyncTable.romhackcompatibility then
-        if m.pos.x < 1100 and m.pos.y < -1263 then
+        if mario_is_within_box(-3300, 1100, -1400, -1263, -3600, 40) then
             if m.action == ACT_JUMP or m.action == ACT_HOLD_JUMP or m.action == ACT_FORWARD_ROLLOUT or m.action == ACT_BACKWARD_ROLLOUT or m.action == ACT_SLIDE_KICK then
                 m.vel.y = m.vel.y - 30
             end
@@ -2795,7 +2782,8 @@ hook_event(HOOK_MARIO_UPDATE, function (m) -- Prevents players from attempting t
     end
 end)
 hook_event(HOOK_ON_OBJECT_LOAD, on_obj_load)
-
+hook_event(HOOK_JOINED_GAME, function() gPlayerSyncTable[gMarioStates[0].playerIndex].personaldeathcount = 0 end)
+hook_event(HOOK_ON_PLAYER_DISCONNECTED, function() gPlayerSyncTable[gMarioStates[0].playerIndex].personaldeathcount = 0 end)
 -------------PvP-----------------------
 --Custom PvP
 hook_event(HOOK_ON_PVP_ATTACK, function (attacker, victim)
@@ -2891,6 +2879,13 @@ hook_event(HOOK_ON_LEVEL_INIT, function()
             smlua_audio_utils_replace_sequence(0x09, 0x0D, 75, "09_level_slide")
         end
     end
+
+    originalTTCSpeed = get_ttc_speed_setting()
+
+    if originalTTCSpeed == TTC_SPEED_RANDOM then
+        originalTTCSpeed = TTC_SPEED_FAST
+    end
+
     set_override_fov(0)
 end)
 

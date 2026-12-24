@@ -49,20 +49,41 @@ end
 
 -- !custom warping
 
-local function pipe_entry(m, o)
-    play_sound(SOUND_MENU_ENTER_PIPE, gGlobalSoundSource)
-end
+-- wdw area1 -> wdw area2
+level_create_warp_node_with_object(
+    LEVEL_WDW, 1, 98, MARIO_SPAWN_PIPE,
+    LEVEL_WDW, 2, 99, false,
+    {x = 4096, y = 3072, z = -3325},
+    {x = 0, y = 0, z = 0},
+    E_MODEL_BITS_WARP_PIPE, id_bhvWarpPipe, 0
+)
 
-local function pipe_exit(m, o)
-    play_sound(SOUND_MENU_ENTER_PIPE, gGlobalSoundSource)
-    set_mario_action(m, ACT_EMERGE_FROM_PIPE, 0)
-end
+-- wdw area2 -> wdw area1
+level_create_warp_node_with_object(
+    LEVEL_WDW, 2, 99, MARIO_SPAWN_PIPE,
+    LEVEL_WDW, 1, 98, false,
+    {x = -2545, y = -2550, z = -2055},
+    {x = 0, y = 0, z = 0},
+    E_MODEL_BITS_WARP_PIPE, id_bhvWarpPipe, 0
+)
 
-warpUtils.newWarpNode(LEVEL_WDW, 1, 0x015, LEVEL_WDW, 2, 0x016, pipe_entry, pipe_exit, true)
-warpUtils.createWarpObj(id_bhvWarpPipe, E_MODEL_BITS_WARP_PIPE, 0x015, nil, LEVEL_WDW, 1, {4096, 3072, -3325}, nil)
+-- wdw area1 -> wdw area1
+level_create_warp_node_with_object(
+    LEVEL_WDW, 1, 96, MARIO_SPAWN_TELEPORT,
+    LEVEL_WDW, 1, 97, false,
+    {x = -3093, y = 620, z = 3297},
+    {x = 0, y = 0, z = 0},
+    E_MODEL_NONE, id_bhvFadingWarp, 47 << 16
+)
+-- wdw area1 -> wdw area1
+level_create_warp_node_with_object(
+    LEVEL_WDW, 1, 97, MARIO_SPAWN_TELEPORT,
+    LEVEL_WDW, 1, 96, false,
+    {x = 3392, y = 1600, z = 888},
+    {x = 0, y = 0, z = 0},
+    E_MODEL_NONE, id_bhvFadingWarp, 47 << 16
+)
 
-warpUtils.newWarpNode(LEVEL_WDW, 2, 0x016, LEVEL_WDW, 1, 0x015, pipe_entry, pipe_exit, true)
-warpUtils.createWarpObj(id_bhvWarpPipe, E_MODEL_BITS_WARP_PIPE, 0x016, nil, LEVEL_WDW, 2, {-2545, -2550, -2055}, nil)
 -------------------------------------------------------------------------------------------------------
 --GUI Gore Customizations
 local function levelspawnstoggle()
@@ -919,12 +940,7 @@ sOnWarpToFunc = {
     end,
 
     [LEVEL_DDD] = function()
-        local np = gNetworkPlayers[0]
-        if np.currAreaIndex == 1 then
-            set_water_level(0, -555, false)
-        else
-            set_water_level(0, -2710, false)
-        end
+        
     end,
 
     [LEVEL_THI] = function()
@@ -995,29 +1011,20 @@ sOnLvlInitToFunc = {
     end,
 
     [LEVEL_BOB] = function()
-        local o = obj_get_first_with_behavior_id(id_bhvWaterBombCannon)
-        local c = obj_get_first_with_behavior_id(id_bhvCannonClosed)
-        local m = obj_get_first_with_behavior_id(id_bhvCannon)
-        local n = obj_get_first_with_behavior_id(id_bhvCannonBarrel)
+        local cannonWater = obj_get_first_with_behavior_id(id_bhvWaterBombCannon)
+        local cannonLid = obj_get_first_with_behavior_id(id_bhvCannonClosed)
         local buddyC = obj_get_first_with_behavior_id(id_bhvBobombBuddyOpensCannon)
         local buddy = obj_get_first_with_behavior_id(id_bhvBobombBuddy)
-        while o do
-            obj_move_xyz(o, 0, 50, 0)
-            o = obj_get_next_with_same_behavior_id(o)
+        local warp = obj_get_first_with_behavior_id(id_bhvFadingWarp)
+        while cannonWater do
+            obj_move_xyz(cannonWater, 0, 50, 0)
+            cannonWater = obj_get_next_with_same_behavior_id(cannonWater)
         end
-        if c.oPosY < 3062 then
-            while c do
-                obj_mark_for_deletion(c)
-                c = obj_get_next_with_same_behavior_id(c)
+        while cannonLid do
+            if cannonLid.oPosY < 3072 then
+                obj_mark_for_deletion(cannonLid)
             end
-        end
-        while m do
-            obj_mark_for_deletion(m)
-            m = obj_get_next_with_same_behavior_id(m)
-        end
-        while n do
-            obj_mark_for_deletion(n)
-            n = obj_get_next_with_same_behavior_id(n)
+            cannonLid = obj_get_next_with_same_behavior_id(cannonLid)
         end
         if buddyC then
             buddyC.oPosX = 1685
@@ -1031,6 +1038,10 @@ sOnLvlInitToFunc = {
                 buddy.oPosZ = -5465
             end
             buddy = obj_get_next_with_same_behavior_id(buddy)
+        end
+        while warp do
+            obj_mark_for_deletion(warp)
+            warp = obj_get_next_with_same_behavior_id(warp)
         end
     end,
 
@@ -1046,13 +1057,16 @@ sOnLvlInitToFunc = {
     end,
 
     [LEVEL_JRB] = function()
-        -- Spawns lava and adjusts lighting
-        --spawn_non_sync_object(id_bhvLava, E_MODEL_LAVA, gMarioStates[0].pos.x, 1050, gMarioStates[0].pos.z, function(o)
-            -- obj_scale(o, 4)
-        --end)
-        --spawn_non_sync_object(id_bhvStaticObject, E_MODEL_NONE, 5910, 1050, 4412, function() end)
         local o = obj_get_first_with_behavior_id(id_bhvCannonClosed)
         o.oPosY = o.oPosY + 21
+
+        local e = obj_get_first_with_behavior_id(id_bhvExclamationBox)
+        while e do
+            if e.oBehParams2ndByte == 1 and e.oPosY < -2000 then
+                e.oPosX, e.oPosY, e.oPosZ = 5160, -2450, -4545
+            end
+            e = obj_get_next_with_same_behavior_id(e)
+        end
     end,
 
     [LEVEL_CCM] = function()
@@ -1183,7 +1197,9 @@ sOnLvlInitToFunc = {
         -- deletes fading warps
         local f = obj_get_first_with_behavior_id(id_bhvFadingWarp)
         while f do
-            obj_mark_for_deletion(f)
+            if not (f.oBehParams == (0x61 << 16) or f.oBehParams == (0x60 << 16)) then
+                obj_mark_for_deletion(f)
+            end
             f = obj_get_next_with_same_behavior_id(f)
         end
     end,
@@ -1330,8 +1346,6 @@ sOnSyncValidtoFunc = {
             osync.spawn_sync_object(id_bhvWaterBombSpawner, E_MODEL_NONE, 6394, 768, 6766, function() end)
             osync.spawn_sync_object(id_bhvWaterBombSpawner, E_MODEL_NONE, 2586, 768, 6719, function() end)
 
-            osync.spawn_sync_object(id_bhvCannonClosed, E_MODEL_DL_CANNON_LID, 4348, 3071, 1230, function(obj) obj.oFaceAngleYaw = 0 end)
-
             osync.spawn_sync_object(id_bhvWaterBombCannon, E_MODEL_CANNON_BASE, 5389, 1597, 4617, function(obj) obj.oWaterCannonUnk100 = -16384 obj.oMoveAngleYaw = -16384 end)
             osync.spawn_sync_object(id_bhvWaterBombCannon, E_MODEL_CANNON_BASE, -5008, 1402, -3521, function(obj) obj.oWaterCannonUnk100 = 8192 obj.oMoveAngleYaw = 8192 end)
             osync.spawn_sync_object(id_bhvWaterBombCannon, E_MODEL_CANNON_BASE, 6350, 2150, -7072,  function(obj) obj.oWaterCannonUnk100 = -8192 obj.oMoveAngleYaw = -8192 end)
@@ -1343,15 +1357,9 @@ sOnSyncValidtoFunc = {
     end,
 
     [LEVEL_JRB] = function()
-        local np = gNetworkPlayers[0]
-        local gorrie = obj_get_first_with_behavior_id(id_bhvGorrie)
-
-        -- Spawns gorrie
-        if np.currLevelNum == LEVEL_JRB then
-            if not gorrie then
-                spawn_sync_object(id_bhvGorrie, E_MODEL_RED_DORRIE, -5269, 1050, 3750, function() end)
-            end
-        end
+        osync.spawn_sync_objects("jrh", function()
+            osync.spawn_sync_object(id_bhvGorrie, E_MODEL_RED_DORRIE, -5269, 1050, 3750, function() end)
+        end)
     end,
 
     [LEVEL_BBH] = function()
@@ -1523,32 +1531,12 @@ sOnSyncValidtoFunc = {
                 -- spawns new blue coin switch inside the metal box nearby
                 osync.spawn_sync_object(id_bhvBlueCoinSwitch, E_MODEL_BLUE_COIN_SWITCH, -2190, 385, 1105, function(o) o.oFaceAngleYaw = 0 end)
 
-                -- spawn pipe
-                --[[ osync.spawn_sync_object(id_bhvWarpPipe, E_MODEL_BITS_WARP_PIPE, 4096, 3072, -3325, function(o)
-                    o.oFaceAngleYaw = -16384
-                    o.oBehParams = 13 << 16
-                    o.oBehParams2ndByte = 60
-                    area_create_warp_node(13, LEVEL_WDW, 2, 16, WARP_NO_CHECKPOINT, o)
-                end) ]]
-
                 -- spawn more enemies
                 osync.spawn_sync_object(id_bhvSkeeter, E_MODEL_SKEETER, -1260, 384, 1850, function(o) o.oFaceAngleYaw = 0 end)
                 osync.spawn_sync_object(id_bhvFireSpitter, E_MODEL_BOWLING_BALL, -740, 1280, 180, function(o) o.oFaceAngleYaw = 0 end)
                 osync.spawn_sync_object(id_bhvFireSpitter, E_MODEL_BOWLING_BALL, 0, 3200, 3590, function(o) o.oFaceAngleYaw = 0 end)
                 osync.spawn_sync_object(id_bhvHeaveHo, E_MODEL_HEAVE_HO, 120, 2304, -1885, function(o) o.oFaceAngleYaw = 0 end)
                 osync.spawn_sync_object(id_bhvCirclingAmp, E_MODEL_AMP, 895, 2410, -1740, function(o) o.oFaceAngleYaw = 0 end)
-
-                osync.spawn_sync_object(id_bhvFadingWarp, E_MODEL_NONE, -3093, 620, 3297, function(o)
-                    o.oBehParams = 14 << 16
-                    o.oBehParams2ndByte = 21
-                    area_create_warp_node(14, LEVEL_WDW, 1, 15, WARP_NO_CHECKPOINT, o)
-                end)
-                osync.spawn_sync_object(id_bhvFadingWarp, E_MODEL_NONE, 3392, 1600, 888, function(o)
-                    o.oBehParams = 15 << 16
-                    o.oBehParams2ndByte = 22
-                    area_create_warp_node(15, LEVEL_WDW, 1, 14, WARP_NO_CHECKPOINT, o)
-                end)
-
             end)
         else
             osync.spawn_sync_objects("wdw_area_2", function()
@@ -1668,12 +1656,13 @@ sOnSyncValidtoFunc = {
             osync.spawn_sync_object(id_bhvDonutPlatform, E_MODEL_RR_DONUT_PLATFORM, 2995, 300, 6560, function(o) o.oFaceAngleYaw = 0 end)
             osync.spawn_sync_object(id_bhvDonutPlatform, E_MODEL_RR_DONUT_PLATFORM, 3195, 300, 6560, function(o) o.oFaceAngleYaw = 0 end)
 
-            osync.spawn_sync_object(id_bhvDonutPlatform, E_MODEL_RR_DONUT_PLATFORM, 614, -1320, -520, function(o) o.oFaceAngleYaw = 16384 end)
-            osync.spawn_sync_object(id_bhvDonutPlatform, E_MODEL_RR_DONUT_PLATFORM, 614, -1320, -320, function(o) o.oFaceAngleYaw = 16384 end)
-            osync.spawn_sync_object(id_bhvDonutPlatform, E_MODEL_RR_DONUT_PLATFORM, 614, -1320, -120, function(o) o.oFaceAngleYaw = 16384 end)
-            osync.spawn_sync_object(id_bhvDonutPlatform, E_MODEL_RR_DONUT_PLATFORM, 614, -1320, 80, function(o) o.oFaceAngleYaw = 16384 end)
-            osync.spawn_sync_object(id_bhvDonutPlatform, E_MODEL_RR_DONUT_PLATFORM, 614, -1320, 280, function(o) o.oFaceAngleYaw = 16384 end)
-            osync.spawn_sync_object(id_bhvDonutPlatform, E_MODEL_RR_DONUT_PLATFORM, 614, -1320, 480, function(o) o.oFaceAngleYaw = 16384 end)
+            osync.spawn_sync_object(id_bhvDonutPlatform, E_MODEL_RR_DONUT_PLATFORM, 614, -1320, -620, function(o) o.oFaceAngleYaw = 16384 end)
+            osync.spawn_sync_object(id_bhvDonutPlatform, E_MODEL_RR_DONUT_PLATFORM, 614, -1320, -420, function(o) o.oFaceAngleYaw = 16384 end)
+            osync.spawn_sync_object(id_bhvDonutPlatform, E_MODEL_RR_DONUT_PLATFORM, 614, -1320, -220, function(o) o.oFaceAngleYaw = 16384 end)
+            osync.spawn_sync_object(id_bhvDonutPlatform, E_MODEL_RR_DONUT_PLATFORM, 614, -1320, -20, function(o) o.oFaceAngleYaw = 16384 end)
+            osync.spawn_sync_object(id_bhvDonutPlatform, E_MODEL_RR_DONUT_PLATFORM, 614, -1320, 180, function(o) o.oFaceAngleYaw = 16384 end)
+            osync.spawn_sync_object(id_bhvDonutPlatform, E_MODEL_RR_DONUT_PLATFORM, 614, -1320, 380, function(o) o.oFaceAngleYaw = 16384 end)
+            osync.spawn_sync_object(id_bhvDonutPlatform, E_MODEL_RR_DONUT_PLATFORM, 614, -1320, 580, function(o) o.oFaceAngleYaw = 16384 end)
 
             osync.spawn_sync_object(id_bhvDonutPlatform, E_MODEL_RR_DONUT_PLATFORM, 1535, 4125, 1640, function(o) o.oFaceAngleYaw = 16384 end)
             osync.spawn_sync_object(id_bhvDonutPlatform, E_MODEL_RR_DONUT_PLATFORM, 1535, 4125, 1840, function(o) o.oFaceAngleYaw = 16384 end)
@@ -2106,7 +2095,7 @@ function act_ragdoll(m)
         if not s.iwbtg then
             --common_death_handler(m, 0, -1)
         end
-        
+
         return set_mario_action(m, ACT_GONE, 0)
     end
 
@@ -2114,10 +2103,14 @@ function act_ragdoll(m)
     m.marioBodyState.eyeState = MARIO_EYES_DEAD
     if m.actionArg == 1 then
         local l = gLakituState
-        l.posHSpeed, l.posVSpeed, l.focHSpeed, l.focVSpeed = 0, 0, 0, 0
+        if m.playerIndex == 0 then
+            l.posHSpeed, l.posVSpeed, l.focHSpeed, l.focVSpeed = 0, 0, 0, 0
+        end
     elseif m.actionArg == 2 then
         local l = gLakituState
-        l.posHSpeed, l.posVSpeed = 0, 0
+        if m.playerIndex == 0 then
+            l.posHSpeed, l.posVSpeed = 0, 0
+        end
 
         if m.actionTimer == 1 then
             local charSoundTable = {
@@ -2405,16 +2398,6 @@ end
 
 function is_singleplayer_paused()
     return network_player_connected_count() <= 1 and is_game_paused()
-end
-
-function math.sign(x)
-    if x > 0 then
-        return 1
-    elseif x < 0 then
-        return -1
-    else
-        return 0
-    end
 end
 
 -- why does cur_obj_is_any_player_on_platform not work but this does?????
